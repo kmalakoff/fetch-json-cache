@@ -59,8 +59,7 @@ const major = +process.versions.node.split('.')[0];
     });
   });
 
-  it('server hanging past the timeout returns the cached body', function (done) {
-    this.timeout(30000);
+  it('server hanging past the timeout returns the cached body', (done) => {
     const cache = new Cache(TMP_DIR);
     cache.get<{ value: string }>(endpoint, (err, json) => {
       if (err) return done(err);

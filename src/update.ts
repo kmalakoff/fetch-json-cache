@@ -33,6 +33,13 @@ function cacheFolderError(cachePath: string, err: NodeJS.ErrnoException, callbac
   });
 }
 
+// the endpoint answered, but not with usable JSON; statusCode tells get() the cached copy can stand in
+function badResponse(message: string, statusCode: number): Error {
+  const err = new Error(message) as Error & { statusCode: number };
+  err.statusCode = statusCode;
+  return err;
+}
+
 export default function update<T>(this: CacheContext, endpoint: string, callback: UpdateCallback<T>): void {
   const fullPath = path.join(this.cachePath, `${this.options.hash?.(endpoint)}.json`);
 
@@ -42,8 +49,18 @@ export default function update<T>(this: CacheContext, endpoint: string, callback
     getContent(endpoint, 'utf8', (err, res) => {
       if (err) return callback(err);
 
+      // an error page is not the endpoint's data, so it never reaches the cache
+      const statusCode = res?.statusCode ?? 200;
+      if (statusCode < 200 || statusCode > 299) return callback(badResponse(`GET ${endpoint} returned ${statusCode}`, statusCode));
+
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(res?.content ?? 'null');
+        parsed = JSON.parse(res?.content ?? 'null');
+      } catch (err) {
+        return callback(badResponse(`GET ${endpoint} returned ${statusCode} with a body that is not JSON: ${(err as Error).message}`, statusCode));
+      }
+
+      try {
         const body = this.options.transform ? this.options.transform(parsed, endpoint) : parsed;
         const record = { headers: res?.headers ?? {}, body } as Record<T>;
         const tempFile = `${fullPath}-${tempSuffix()}`;

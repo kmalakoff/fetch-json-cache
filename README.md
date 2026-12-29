@@ -2,8 +2,8 @@
 
 Caches fetched JSON and updates it when the endpoint's ETag changes. If a
 cached record exists and the ETag request fails for any reason (server down,
-host not found, timeout), it returns the cached copy instead of an error; with
-no cached record the error propagates. The ETag request waits 10 seconds at most.
+host not found, timeout) or the refresh gets a non-2xx status or a body that is not JSON, it returns the cached copy instead of an error; with
+no cached record the error propagates (a bad status reads `GET <url> returned 503`). The ETag request waits 10 seconds at most.
 `{ force: true }` bypasses this fallback.
 
 ```sh

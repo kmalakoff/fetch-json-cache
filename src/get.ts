@@ -31,8 +31,10 @@ export default function getCache<T>(this: CacheContext, endpoint: string, callba
         // without an etag on both sides there is nothing to compare, so the copy is stale
         const etag = headers?.etag;
         if (etag !== undefined && etag === (record.headers as GetHeaders).etag) return callback(undefined, record.body);
+        // the endpoint answered but the refresh failed (error status, body that is not JSON): the cached copy is still the last good one
         update.call(this, endpoint, (err, json) => {
-          err ? callback(err) : callback(undefined, json as T | undefined);
+          if (err) return typeof (err as { statusCode?: number }).statusCode === 'number' ? callback(undefined, record.body) : callback(err);
+          callback(undefined, json as T | undefined);
         });
       });
     };

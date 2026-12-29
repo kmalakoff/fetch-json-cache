@@ -2,6 +2,14 @@
 
 All notable changes to fetch-json-cache are documented here.
 
+## [1.9.3] - 2026-12-28
+
+### Fixed
+
+- An endpoint that answers with a non-2xx status, or with a body that is not JSON, now fails with an error naming the URL and status (`GET https://nodejs.org/dist/index.json returned 503`). Before, an error page reached `JSON.parse` and surfaced as `Unexpected token <`. Nothing from such a response is written to the cache.
+- `get` returns the cached copy when the refresh gets such a response, the same as when the freshness check cannot reach the endpoint. `{ force: true }` still reports the error. Without a cached copy the error propagates.
+- Consumers such as `nvu` and `node-install-release` keep working through a nodejs.org outage once their cache is warm, and show the clear error when it is cold.
+
 ## [1.9.1] - 2026-11-18
 
 ### Fixed

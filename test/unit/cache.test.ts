@@ -9,7 +9,7 @@ import url from 'url';
 import { existsSync } from '../lib/compat.ts';
 
 const __dirname = path.dirname(typeof __filename !== 'undefined' ? __filename : url.fileURLToPath(import.meta.url));
-const TMP_DIR = path.join(__dirname, '..', '..', '.tmp', 'Cache');
+const TMP_DIR = path.join(__dirname, '..', '..', '.tmp', 'cache');
 const SEED_DIR = path.join(TMP_DIR, 'seed');
 const CACHE_DIR = path.join(TMP_DIR, 'cache');
 

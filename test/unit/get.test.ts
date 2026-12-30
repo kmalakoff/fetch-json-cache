@@ -2,40 +2,38 @@ import assert from 'assert';
 import Cache from 'fetch-json-cache';
 import fs from 'fs';
 import { safeRm } from 'fs-remove-compat';
-import http from 'http';
 import mkdirp from 'mkdirp-classic';
 import path from 'path';
 import url from 'url';
 
 import { existsSync } from '../lib/compat.ts';
+import { startServer, type TestServer } from '../lib/server.ts';
 
 const __dirname = path.dirname(typeof __filename !== 'undefined' ? __filename : url.fileURLToPath(import.meta.url));
 const TMP_DIR = path.join(__dirname, '..', '..', '.tmp', 'get');
 
-// node 0.x fetches through a blocking child process, so it cannot answer a server hosted in its own process
-const major = +process.versions.node.split('.')[0];
-(major === 0 ? describe.skip : describe)('get', () => {
-  let server: http.Server;
+function respond(version: number, sendEtag: boolean) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (sendEtag) headers.etag = `"v${version}"`;
+  return { headers, body: JSON.stringify({ version }) };
+}
+
+describe('get', () => {
+  let server: TestServer;
   let endpoint: string;
-  let version: number;
-  let sendEtag: boolean;
 
   beforeEach((cb) => {
-    version = 1;
-    sendEtag = true;
     safeRm(TMP_DIR, () => {
       mkdirp.sync(TMP_DIR);
-      server = http.createServer((req, res) => {
-        res.writeHead(200, sendEtag ? { 'content-type': 'application/json', etag: `"v${version}"` } : { 'content-type': 'application/json' });
-        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ version }));
-      });
-      server.listen(0, '127.0.0.1', () => {
-        endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/data`;
+      startServer({ '/data': respond(1, true) }, (err, started) => {
+        if (err || !started) return cb(err || new Error('no server'));
+        server = started;
+        endpoint = started.url('/data');
         cb();
       });
     });
   });
-  afterEach((cb) => server.close(() => cb()));
+  afterEach((cb) => server.stop(cb));
 
   describe('a record that cannot be read back', () => {
     const CORRUPT: Record<string, string> = {
@@ -84,7 +82,7 @@ const major = +process.versions.node.split('.')[0];
       const cache = new Cache(TMP_DIR);
       cache.get<{ version: number }>(endpoint, (err) => {
         if (err) return done(err);
-        version = 2;
+        server.set('/data', respond(2, true));
         cache.get<{ version: number }>(endpoint, (err, json) => {
           if (err) return done(err);
           assert.deepEqual(json, { version: 2 });
@@ -94,12 +92,12 @@ const major = +process.versions.node.split('.')[0];
     });
 
     it('an endpoint that sends no etag is refreshed on every get', (done) => {
-      sendEtag = false;
+      server.set('/data', respond(1, false));
       const cache = new Cache(TMP_DIR);
       cache.get<{ version: number }>(endpoint, (err, json) => {
         if (err) return done(err);
         assert.deepEqual(json, { version: 1 });
-        version = 2;
+        server.set('/data', respond(2, false));
         cache.get<{ version: number }>(endpoint, (err, json) => {
           if (err) return done(err);
           assert.deepEqual(json, { version: 2 });
@@ -164,7 +162,7 @@ const major = +process.versions.node.split('.')[0];
     it('with the server closed the newer seed is returned', (done) => {
       write(SEED_DIR, { version: 'seed' }, '"v1"', NEW);
       write(CACHE_DIR, { version: 'cache' }, '"v1"', OLD);
-      server.close(() => {
+      server.stop(() => {
         new Cache(CACHE_DIR, { seedPath: SEED_DIR }).get(endpoint, (err, json) => {
           if (err) return done(err);
           assert.deepEqual(json, { version: 'seed' });

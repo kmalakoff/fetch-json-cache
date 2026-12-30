@@ -1,5 +1,5 @@
 // Child process for test/unit/update.test.ts: force-updates one endpoint repeatedly.
-// usage: node updateChild.cjs <cachePath> <endpoint> <count>
+// usage: node update-child.cjs <cachePath> <endpoint> <count>
 var Cache = require('fetch-json-cache');
 var cache = new Cache(process.argv[2]);
 var endpoint = process.argv[3];

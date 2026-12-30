@@ -1,46 +1,37 @@
 import assert from 'assert';
 import Cache from 'fetch-json-cache';
 import { safeRm } from 'fs-remove-compat';
-import http from 'http';
-import type { Socket } from 'net';
 import path from 'path';
 import url from 'url';
 
+import { startServer, type TestServer } from '../lib/server.ts';
+
 const __dirname = path.dirname(typeof __filename !== 'undefined' ? __filename : url.fileURLToPath(import.meta.url));
-const TMP_DIR = path.join(__dirname, '..', '..', '.tmp');
+const TMP_DIR = path.join(__dirname, '..', '..', '.tmp', 'fallback');
 
-// node 0.x fetches through a blocking child process, so it cannot answer a server hosted in its own process
-const major = +process.versions.node.split('.')[0];
-(major === 0 ? describe.skip : describe)('fallback to the cached copy', () => {
-  let server: http.Server;
-  let sockets: Socket[];
-  let port: number;
+const ROUTE = { headers: { 'content-type': 'application/json', etag: '"v1"' }, body: JSON.stringify({ value: 'cached' }) };
+
+describe('fallback to the cached copy', () => {
+  let server: TestServer | null;
   let endpoint: string;
-  let hang: boolean;
 
-  function listen(listenPort: number, cb: () => void) {
-    server = http.createServer((req, res) => {
-      if (hang && req.method === 'HEAD') return; // never answer the freshness check
-      res.writeHead(200, { 'content-type': 'application/json', etag: '"v1"' });
-      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ value: 'cached' }));
-    });
-    server.on('connection', (socket) => sockets.push(socket));
-    server.listen(listenPort, '127.0.0.1', () => {
-      port = (server.address() as { port: number }).port;
-      endpoint = `http://127.0.0.1:${port}/data`;
+  function listen(cb: (err?: Error) => void) {
+    startServer({ '/data': ROUTE }, (err, started) => {
+      if (err || !started) return cb(err || new Error('no server'));
+      server = started;
+      endpoint = started.url('/data');
       cb();
     });
   }
   function close(cb: () => void) {
-    for (let i = 0; i < sockets.length; i++) sockets[i].destroy();
-    sockets = [];
-    server.close(() => cb());
+    if (!server) return cb();
+    const closing = server;
+    server = null;
+    closing.stop(cb);
   }
 
   beforeEach((cb) => {
-    hang = false;
-    sockets = [];
-    safeRm(TMP_DIR, () => listen(0, cb));
+    safeRm(TMP_DIR, () => listen(cb));
   });
   afterEach((cb) => close(cb));
 
@@ -53,7 +44,7 @@ const major = +process.versions.node.split('.')[0];
         cache.get<{ value: string }>(endpoint, (err, json) => {
           if (err) return done(err);
           assert.equal(json?.value, 'cached');
-          listen(0, done); // afterEach closes a live server
+          listen(done); // afterEach closes a live server
         });
       });
     });
@@ -64,7 +55,7 @@ const major = +process.versions.node.split('.')[0];
     cache.get<{ value: string }>(endpoint, (err, json) => {
       if (err) return done(err);
       assert.equal(json?.value, 'cached');
-      hang = true;
+      server?.set('/data', { ...ROUTE, hangHead: true }); // never answer the freshness check
       cache.get<{ value: string }>(endpoint, (err, json) => {
         if (err) return done(err);
         assert.equal(json?.value, 'cached');
@@ -79,7 +70,7 @@ const major = +process.versions.node.split('.')[0];
       cache.get(endpoint, (err, json) => {
         assert.ok(err);
         assert.ok(!json);
-        listen(0, done);
+        listen(done);
       });
     });
   });

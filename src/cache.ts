@@ -1,7 +1,7 @@
 import { safeRm } from 'fs-remove-compat';
 
 import get from './get.ts';
-import getSync from './getSync.ts';
+import getSync from './get-sync.ts';
 import hash from './hash.ts';
 import type { CacheContext, CacheOptions, ClearCallback, GetCallback, GetOptions, UpdateCallback } from './types.ts';
 import update from './update.ts';

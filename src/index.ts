@@ -1,2 +1,2 @@
-export { default } from './Cache.ts';
+export { default } from './cache.ts';
 export * from './types.ts';

@@ -32,3 +32,10 @@ All notable changes to fetch-json-cache are documented here.
 ### Changed
 
 - The final rename of a cache record into place is done by the `staged-cache` package (now a dependency) instead of a copy inside this package. A refused rename still counts as a lost race only when a file is at the destination. If the leftover temporary file cannot then be removed, the update now reports that error instead of ignoring it.
+
+## [1.7.3] - 2026-11-16
+
+### Changed
+
+- `get` returns the cached copy when the freshness check fails for any reason (server down, host not found, timeout). Before, only an unknown host and one SSL handshake error did; other errors propagated.
+- The freshness check waits 10 seconds at most.

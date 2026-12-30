@@ -3,41 +3,34 @@ import { spawn } from 'child_process';
 import Cache from 'fetch-json-cache';
 import fs from 'fs';
 import { safeRm } from 'fs-remove-compat';
-import http from 'http';
 import path from 'path';
 import url from 'url';
 
-import { mkdirRecursive } from '../lib/compat.ts';
+import { defer, mkdirRecursive } from '../lib/compat.ts';
+import { startServer, type TestServer } from '../lib/server.ts';
 
 const __dirname = path.dirname(typeof __filename !== 'undefined' ? __filename : url.fileURLToPath(import.meta.url));
-const TMP_DIR = path.join(__dirname, '..', '..', '.tmp');
-const CHILD = path.join(__dirname, '..', 'lib', 'updateChild.cjs');
+const TMP_DIR = path.join(__dirname, '..', '..', '.tmp', 'update');
+const CHILD = path.join(__dirname, '..', 'lib', 'update-child.cjs');
 const ROOT = path.join(__dirname, '..', '..');
 
 const PAYLOAD = JSON.stringify({ list: new Array(2000).join('x').split('') });
 
-// node 0.x fetches through a blocking child process, so it cannot answer a server hosted in its own process
-const major = +process.versions.node.split('.')[0];
-(major === 0 ? describe.skip : describe)('update', () => {
-  let server: http.Server;
+describe('update', () => {
+  let server: TestServer;
   let endpoint: string;
-  let requests: number;
 
   beforeEach((cb) => {
     safeRm(TMP_DIR, () => {
-      requests = 0;
-      server = http.createServer((_req, res) => {
-        requests++;
-        res.writeHead(200, { 'content-type': 'application/json', etag: `"${Date.now()}"` });
-        res.end(PAYLOAD);
-      });
-      server.listen(0, '127.0.0.1', () => {
-        endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/data`;
+      startServer({ '/data': { headers: { 'content-type': 'application/json' }, body: PAYLOAD, uniqueEtag: true } }, (err, started) => {
+        if (err || !started) return cb(err || new Error('no server'));
+        server = started;
+        endpoint = started.url('/data');
         cb();
       });
     });
   });
-  afterEach((cb) => server.close(() => cb()));
+  afterEach((cb) => server.stop(cb));
 
   it('two processes updating the same endpoint never leave the file missing or partial for a reader', (done) => {
     const cache = new Cache(TMP_DIR);
@@ -63,7 +56,7 @@ const major = +process.versions.node.split('.')[0];
           return;
         }
       }
-      setImmediate(read);
+      defer(read);
     }
     read();
 
@@ -91,7 +84,7 @@ const major = +process.versions.node.split('.')[0];
       assert.equal((err as NodeJS.ErrnoException).syscall, 'mkdir');
       assert.equal((err as NodeJS.ErrnoException).path, blocker);
       assert.ok(err.message.indexOf(blocker) >= 0);
-      assert.equal(requests, 0);
+      assert.equal(server.requests(), 0);
       assert.equal(fs.readFileSync(blocker, 'utf8'), 'keep');
       done();
     });
@@ -107,7 +100,7 @@ const major = +process.versions.node.split('.')[0];
       assert.equal((err as NodeJS.ErrnoException).syscall, 'mkdir');
       assert.equal((err as NodeJS.ErrnoException).path, blocker);
       assert.ok(err.message.indexOf(blocker) >= 0);
-      assert.equal(requests, 0);
+      assert.equal(server.requests(), 0);
       assert.equal(fs.readFileSync(blocker, 'utf8'), 'keep');
       done();
     });
@@ -119,10 +112,10 @@ const major = +process.versions.node.split('.')[0];
     fs.symlinkSync(path.join(TMP_DIR, 'missing-target'), link, process.platform === 'win32' ? 'junction' : 'file');
     new Cache(link).get(endpoint, (err) => {
       assert.ok(err);
-      assert.notEqual((err as NodeJS.ErrnoException).path, path.parse(link).root);
+      assert.equal((err as NodeJS.ErrnoException).path, link);
       assert.equal((err as { cause?: Error }).cause, undefined);
       assert.equal(err.message.indexOf(' is a file, so the cache folder'), -1);
-      assert.equal(requests, 0);
+      assert.equal(server.requests(), 0);
       done();
     });
   });

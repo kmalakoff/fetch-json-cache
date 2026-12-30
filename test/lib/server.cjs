@@ -30,6 +30,7 @@ var server = http.createServer(function (req, res) {
   if (reply.hangHead && req.method === 'HEAD') return;
   var headers = {};
   for (var name in reply.headers) headers[name] = reply.headers[name];
+  if (reply.echoAuthorization) headers['x-authorization'] = req.headers.authorization || '';
   if (reply.uniqueEtag) headers.etag = '"' + Date.now() + '"';
   if (reply.redirect) headers.Location = 'http://127.0.0.1:' + server.address().port + reply.redirect;
   var body = reply.bodyBase64 ? bufferFrom(reply.bodyBase64, 'base64') : bufferFrom(reply.body || '', 'utf8');

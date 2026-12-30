@@ -19,6 +19,8 @@ export interface Reply {
   redirect?: string;
   hangHead?: boolean;
   uniqueEtag?: boolean;
+  // answer with the request's Authorization header as the x-authorization header
+  echoAuthorization?: boolean;
 }
 
 // a list answers its nth request with its nth reply, repeating the last
